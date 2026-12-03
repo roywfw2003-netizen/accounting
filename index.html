@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Hair World 系統 v1.1（2026-12-03）：新增「客人改單」頁（左舊單／右新單金額，可在系統設定自行輸入並同步 staff 表 preset_old／preset_new）；隱藏「庫存管理」按鈕（頁面與程式碼保留，運作照舊）。 -->
 <html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
@@ -112,8 +113,8 @@
             .nav-btn { width: 100%; padding: 16px 8px; }
             .page { flex: 1; overflow-y: auto; }
             .btn-group .nav-btn[data-page="consumption"] { order: 1; }
-            .btn-group .nav-btn[data-page="sales"] { order: 2; }
-            .btn-group .nav-btn[data-page="inventory"] { order: 3; }
+            .btn-group .nav-btn[data-page="modify"] { order: 2; }
+            .btn-group .nav-btn[data-page="sales"] { order: 3; }
         }
         @media (orientation: portrait), (max-width: 899px) {
             .btn-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
@@ -165,6 +166,10 @@
         }
         .settings-icon-small:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--btn-primary-shadow); }
         .staff-group, .payment-group, .product-grid, .preset-grid { display: grid; gap: 8px; margin: 6px 0; }
+        .modify-amount-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+        .modify-col { min-width: 0; }
+        .modify-preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 6px 0; }
+        .modify-col-title { font-weight: bold; text-align: center; padding: 4px 0; border-radius: 20px; background: var(--btn-gray-bg); }
         .staff-btn, .payment-btn, .preset-btn, .product-btn {
             padding: 12px 8px; min-height: 52px;
             display: flex; align-items: center; justify-content: center;
@@ -334,6 +339,37 @@
         <div id="consumeRecent" class="recent-record" style="display:none;"></div>
     </div>
 
+    <div id="modifyPage" class="page">
+        <div class="form-group">
+            <label>📅 日期</label>
+            <div class="date-with-settings">
+                <input type="date" id="modifyDate">
+                <button class="today-btn" id="modifyTodayBtn" title="回到今天">📅</button>
+                <button class="settings-icon-small" id="settingsIconModify"><i class="fa-solid fa-gear"></i></button>
+            </div>
+        </div>
+        <div class="form-group"><label class="section-title">👤 員工</label><div class="staff-group" id="modifyStaff"></div></div>
+        <div class="form-group">
+            <label class="section-title">💰 金額（左舊單／右新單）</label>
+            <div class="modify-amount-wrap">
+                <div class="modify-col">
+                    <div class="modify-col-title">📝 舊單</div>
+                    <div id="oldPresetAmounts" class="modify-preset-grid"></div>
+                    <input type="number" id="modifyOldAmount" placeholder="或手動輸入" step="1" inputmode="numeric">
+                </div>
+                <div class="modify-col">
+                    <div class="modify-col-title">🆕 新單</div>
+                    <div id="newPresetAmounts" class="modify-preset-grid"></div>
+                    <input type="number" id="modifyNewAmount" placeholder="或手動輸入" step="1" inputmode="numeric">
+                </div>
+            </div>
+            <div class="total">差額: <span id="modifyDiff">0</span> 元</div>
+        </div>
+        <div class="form-group"><label class="section-title">💳 支付方式</label><div class="payment-group" id="modifyPayment"></div></div>
+        <button id="submitModify" class="submit-btn">提交改單</button>
+        <div id="modifyRecent" class="recent-record" style="display:none;"></div>
+    </div>
+
     <div id="inventoryPage" class="page">
         <h3>📦 庫存管理 <button id="toggleCostPriceBtn" class="small-btn" style="margin-left:12px;">🔒 顯示來貨價</button></h3>
         <div id="inventoryTable"></div>
@@ -398,6 +434,19 @@
             <div id="presetContent" class="settings-content hidden-content"><div id="presetManageList"></div><div class="setting-row"><input type="number" id="newPresetAmount" placeholder="金額" style="flex:1;"><button class="small-btn" id="addPresetBtn">➕ 新增</button></div><div style="font-size:0.7rem; color:#b91c1c;">⚠️ 修改/刪除請至 Google Sheet 的 staff 表手動操作</div></div>
         </div>
         <div class="settings-section">
+            <div class="settings-header"><h4>🔁 客人改單金額（舊單／新單）</h4></div>
+            <div style="font-size:0.72rem; color:var(--text-secondary); margin-bottom:8px;">
+                這裡輸入的金額會變成「客人改單」頁左右兩組按鈕，並自動同步到 Google Sheet 的 staff 頁（preset_old＝舊單、preset_new＝新單）。
+            </div>
+            <div style="font-weight:bold; margin:8px 0 4px;">📝 舊單（左邊）</div>
+            <div id="oldPresetManageList"></div>
+            <div class="setting-row"><input type="number" id="newOldPresetAmount" placeholder="舊單金額" style="flex:1;" min="1"><button class="small-btn" id="addOldPresetBtn">➕ 新增</button></div>
+            <hr>
+            <div style="font-weight:bold; margin:8px 0 4px;">🆕 新單（右邊）</div>
+            <div id="newPresetManageList"></div>
+            <div class="setting-row"><input type="number" id="newNewPresetAmount" placeholder="新單金額" style="flex:1;" min="1"><button class="small-btn" id="addNewPresetBtn">➕ 新增</button></div>
+        </div>
+        <div class="settings-section">
             <div class="settings-header"><h4>🔘 按鈕每行數量</h4></div>
             <div><div class="setting-row"><span>每行顯示個數：</span><input type="number" id="buttonsPerRow" min="1" max="6" value="3" style="width:80px;"><button class="small-btn" id="applyButtonsPerRow">套用</button></div><div style="font-size:0.7rem;">數字越大按鈕越窄</div></div>
         </div>
@@ -419,6 +468,16 @@
                     <button class="small-btn" id="retryConsumeFailedSyncBtn">🔄 重試上傳失敗</button>
                 </div>
                 <div id="consumeRecordsTable"></div>
+            </div>
+        </div>
+        <div class="settings-section">
+            <div class="settings-header"><h4>🔁 客人改單記錄</h4><div class="toggle-switch" id="toggleModifyRecords"></div></div>
+            <div id="modifyRecordsContent" class="settings-content hidden-content">
+                <div class="records-action-row">
+                    <button class="small-btn" id="manualSyncBtnModify">📡 立即從雲端更新</button>
+                    <button class="small-btn" id="retryModifyFailedSyncBtn">🔄 重試上傳失敗</button>
+                </div>
+                <div id="modifyRecordsTable"></div>
             </div>
         </div>
         <hr>
@@ -502,6 +561,8 @@ let productList = [
     { name: "打底水", price: 148, type: "普通" }
 ];
 let presetAmounts = [50, 100, 150, 200];
+let oldPresetAmounts = [50, 100, 150, 200, 300];
+let newPresetAmounts = [60, 120, 180, 240, 350];
 let records = [];
 let cachedInventory = [];
 let productAliases = {};
@@ -510,11 +571,14 @@ let selectedSalesStaff = null;
 let selectedConsumeStaff = null;
 let selectedSalesPayment = "現金";
 let selectedConsumePayment = "現金";
+let selectedModifyStaff = null;
+let selectedModifyPayment = "現金";
 const PAYMENTS = ["現金", "轉數快", "支付寶", "PayMe", "微信支付"];
 const SALES_PAYMENTS = ["現金", "轉數快", "支付寶", "PayMe", "微信支付", "公司"];
 
 let toggleStaff = false, toggleProduct = false, togglePreset = false;
 let toggleSalesRecords = false, toggleConsumeRecords = false, toggleNavCustom = false;
+let toggleModifyRecords = false;
 let buttonsPerRow = 3;
 let redThreshold = 3, greenThreshold = 8;
 let showCostPrice = false;
@@ -528,15 +592,16 @@ let currentPageId = 'sales';
 // ⚠️ 日期變化追蹤
 let lastSalesDateValue = '';
 let lastConsumeDateValue = '';
+let lastModifyDateValue = '';
 
 // ========== 導航按鈕設定 ==========
 let navItems = [];
 
 function getDefaultNavItems() {
     return [
-        { id: 'sales', label: '產品銷售', icon: 'fa-solid fa-cube', fixed: true, page: 'sales' },
         { id: 'consumption', label: '客人消費', icon: 'fa-solid fa-user-group', fixed: true, page: 'consumption' },
-        { id: 'inventory', label: '庫存管理', icon: 'fa-solid fa-boxes', fixed: true, page: 'inventory' },
+        { id: 'modify', label: '客人改單', icon: 'fa-solid fa-pen-to-square', fixed: true, page: 'modify' },
+        { id: 'sales', label: '產品銷售', icon: 'fa-solid fa-cube', fixed: true, page: 'sales' },
         { id: 'studentBooking', label: '學生預約', icon: 'fa-solid fa-school', url: 'https://roywfw2003-netizen.github.io/hairworld-booking/staff-tablet.html', visible: true, fixed: false },
         { id: 'coupon', label: '優惠券', icon: 'fa-solid fa-ticket', url: 'https://roywfw2003-netizen.github.io/hairworld-coupon/index.html', visible: true, fixed: false }
     ];
@@ -788,6 +853,10 @@ function loadLocalData() {
     if (storedProducts) try { productList = JSON.parse(storedProducts); } catch(e){}
     const storedPresets = localStorage.getItem("presetAmounts");
     if (storedPresets) try { presetAmounts = JSON.parse(storedPresets); } catch(e){}
+    const storedOldPresets = localStorage.getItem("oldPresetAmounts");
+    if (storedOldPresets) try { oldPresetAmounts = JSON.parse(storedOldPresets); } catch(e){}
+    const storedNewPresets = localStorage.getItem("newPresetAmounts");
+    if (storedNewPresets) try { newPresetAmounts = JSON.parse(storedNewPresets); } catch(e){}
     const storedRecords = localStorage.getItem("salesRecords");
     if (storedRecords) try { records = JSON.parse(storedRecords); } catch(e){}
     const storedInv = localStorage.getItem("cachedInventory");
@@ -804,6 +873,7 @@ function loadLocalData() {
             toggleSalesRecords = toggles.salesRecords || false;
             toggleConsumeRecords = toggles.consumeRecords || false;
             toggleNavCustom = toggles.navCustom || false;
+            toggleModifyRecords = toggles.modifyRecords || false;
         } catch(e){}
     }
     const storedPerRow = localStorage.getItem('buttonsPerRow');
@@ -822,13 +892,15 @@ function loadLocalData() {
 function saveStaff() { localStorage.setItem("staffList", JSON.stringify(staffList)); }
 function saveProducts() { localStorage.setItem("productList", JSON.stringify(productList)); }
 function savePresets() { localStorage.setItem("presetAmounts", JSON.stringify(presetAmounts)); }
+function saveOldPresets() { localStorage.setItem("oldPresetAmounts", JSON.stringify(oldPresetAmounts)); }
+function saveNewPresets() { localStorage.setItem("newPresetAmounts", JSON.stringify(newPresetAmounts)); }
 function saveRecords() { localStorage.setItem("salesRecords", JSON.stringify(records)); }
 function saveInventory() { localStorage.setItem("cachedInventory", JSON.stringify(cachedInventory)); }
 function saveToggles() {
     localStorage.setItem("settingsToggles", JSON.stringify({
         staff: toggleStaff, product: toggleProduct, preset: togglePreset,
         salesRecords: toggleSalesRecords, consumeRecords: toggleConsumeRecords,
-        navCustom: toggleNavCustom
+        navCustom: toggleNavCustom, modifyRecords: toggleModifyRecords
     }));
 }
 function setDarkMode(enabled) {
@@ -891,6 +963,8 @@ async function appendToSheet(sheetName, values, retries = 3) {
     else if (sheetName === '客人Backup') range = '客人Backup!A:J';
     else if (sheetName === '產品') range = '產品!A:K';
     else if (sheetName === '客人') range = '客人!A:H';
+    else if (sheetName === '客人改單') range = '客人改單!A:J';
+    else if (sheetName === '客人改單Backup') range = '客人改單Backup!A:L';
     else if (sheetName === 'staff') range = 'staff!A:C';
     else range = `${sheetName}!A:G`;
     for (let i = 0; i < retries; i++) {
@@ -913,6 +987,26 @@ async function appendToSheet(sheetName, values, retries = 3) {
             await new Promise(r => setTimeout(r, 500 * (i+1)));
         }
     }
+}
+async function deleteConfigRow(kind, key) {
+    await ensureToken();
+    try {
+        const resp = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: 'staff!A:C' });
+        const rows = resp.result.values || [];
+        const meta = await gapi.client.sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+        const staffSheet = (meta.result.sheets || []).find(s => s.properties.title === 'staff');
+        if (!staffSheet) return;
+        const sheetId = staffSheet.properties.sheetId;
+        for (let i = rows.length - 1; i >= 1; i--) {
+            const r = rows[i];
+            if (String(r[0] || '').trim() === kind && String(r[1] || '').trim() === String(key)) {
+                await gapi.client.sheets.spreadsheets.batchUpdate({
+                    spreadsheetId: SPREADSHEET_ID,
+                    resource: { requests: [{ deleteDimension: { range: { sheetId: sheetId, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }] }
+                });
+            }
+        }
+    } catch(e) { console.error('刪除設定列失敗', e); }
 }
 
 // ========== 讀取 Sheet ==========
@@ -1011,6 +1105,46 @@ async function fetchConsumeRecordsFromSheet() {
         return out;
     } catch(e) { console.error("讀取消費記錄失敗", e); return []; }
 }
+async function fetchModifyRecordsFromSheet() {
+    await ensureToken();
+    try {
+        const resp = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '客人改單!A:J' });
+        const rows = resp.result.values || [];
+        const out = [];
+        for (let i = 1; i < rows.length; i++) {
+            const row = rows[i];
+            if (row.length < 5) continue;
+            const googleDate = row[0] || '';
+            let isoDate = getTodayISO();
+            const parts = String(googleDate).split('/');
+            if (parts.length === 3) {
+                const d = String(parts[0]).trim().padStart(2,'0');
+                const m = String(parts[1]).trim().padStart(2,'0');
+                const y = String(parts[2]).trim();
+                isoDate = `${y}-${m}-${d}`;
+            }
+            const oldAmount = parseFloat(row[3]) || 0;
+            const newAmount = parseFloat(row[4]) || 0;
+            out.push({
+                id: row[9] || `sheet_modify_${i}`,
+                type: 'modify',
+                date: isoDate,
+                staffName: row[1] || '',
+                staffCode: row[2] || '',
+                oldAmount: oldAmount,
+                newAmount: newAmount,
+                amount: newAmount,
+                diff: newAmount - oldAmount,
+                payment: row[6] || '',
+                syncStatus: 'success',
+                createdAt: row[7] || '',
+                displayDate: formatDisplayDate(isoDate),
+                _fromSheet: true
+            });
+        }
+        return out;
+    } catch(e) { console.error("讀取客人改單記錄失敗（工作表可能未建立）", e); return []; }
+}
 async function fetchConfigFromSheet() {
     await ensureToken();
     try {
@@ -1020,6 +1154,8 @@ async function fetchConfigFromSheet() {
         const cloudStaff = new Map();
         const cloudProducts = new Map();
         const cloudPresets = new Set();
+        const cloudOldPresets = new Set();
+        const cloudNewPresets = new Set();
         const cloudAliases = new Map();
         let newPassword = null;
         for (const row of rows) {
@@ -1027,6 +1163,8 @@ async function fetchConfigFromSheet() {
             if (type === 'employee' && key) cloudStaff.set(key, val);
             else if (type === 'product' && key) cloudProducts.set(key, parseFloat(val));
             else if (type === 'preset' && key) cloudPresets.add(parseFloat(key));
+            else if (type === 'preset_old' && key) cloudOldPresets.add(parseFloat(key));
+            else if (type === 'preset_new' && key) cloudNewPresets.add(parseFloat(key));
             else if (type === 'password' && key === 'admin') newPassword = val;
             else if (type === 'alias' && key) cloudAliases.set(key, val);
         }
@@ -1044,18 +1182,25 @@ async function fetchConfigFromSheet() {
         if (cloudPresets.size > 0) {
             presetAmounts = Array.from(cloudPresets).sort((a,b)=>a-b);
         }
+        if (cloudOldPresets.size > 0) {
+            oldPresetAmounts = Array.from(cloudOldPresets).sort((a,b)=>a-b);
+        }
+        if (cloudNewPresets.size > 0) {
+            newPresetAmounts = Array.from(cloudNewPresets).sort((a,b)=>a-b);
+        }
         if (newPassword) settingsPassword = newPassword;
         productAliases = {};
         for (const [oldN, newN] of cloudAliases.entries()) {
             productAliases[oldN] = newN;
         }
         saveAliases();
-        saveStaff(); saveProducts(); savePresets();
+        saveStaff(); saveProducts(); savePresets(); saveOldPresets(); saveNewPresets();
     } catch(e) { console.error("讀取設定失敗", e); }
 }
 async function getMergedRecords() {
     const sheetSales = await fetchSalesRecordsFromSheet();
     const sheetConsume = await fetchConsumeRecordsFromSheet();
+    const sheetModify = await fetchModifyRecordsFromSheet();
     const queue = await getQueue();
     const queueRecords = queue
         .filter(q => q.status !== 'success')
@@ -1082,11 +1227,24 @@ async function getMergedRecords() {
                     displayDate: formatDisplayDate(q.payload.date),
                     _fromQueue: true
                 };
+            } else if (q.type === 'modify') {
+                const oldAmt = Number(q.payload.oldAmount) || 0;
+                const newAmt = Number(q.payload.newAmount) || 0;
+                return {
+                    id: q.id, type: 'modify', date: normalizeDate(q.payload.date),
+                    staffName: q.payload.staffName, staffCode: q.payload.staffCode,
+                    oldAmount: oldAmt, newAmount: newAmt, amount: newAmt, diff: newAmt - oldAmt,
+                    payment: q.payload.payment,
+                    syncStatus: q.status === 'failed' ? 'failed' : 'pending',
+                    createdAt: new Date(q.createdAt).toISOString(),
+                    displayDate: formatDisplayDate(q.payload.date),
+                    _fromQueue: true
+                };
             }
             return null;
         })
         .filter(x => x !== null);
-    const allRecords = [...sheetSales, ...sheetConsume, ...queueRecords];
+    const allRecords = [...sheetSales, ...sheetConsume, ...sheetModify, ...queueRecords];
     allRecords.sort((a,b) => new Date(b.date) - new Date(a.date));
     records = allRecords;
     saveRecords();
@@ -1125,6 +1283,13 @@ async function processQueue() {
                     await appendToSheet('客人', [googleDate, item.payload.staffName, item.payload.staffCode, item.payload.amount.toString(), item.payload.payment, now, 'success', item.id]);
                     await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
                     await appendToSheet('客人Backup', [googleDate, item.payload.staffName, item.payload.staffCode, item.payload.amount.toString(), item.payload.payment, now, 'success', item.id, '新增', now]);
+                } else if (item.type === 'modify') {
+                    const googleDate = toGoogleDate(item.payload.date);
+                    const now = getCurrentTime();
+                    const oldAmt = Number(item.payload.oldAmount) || 0;
+                    const newAmt = Number(item.payload.newAmount) || 0;
+                    await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
+                    await appendToSheet('客人改單', [googleDate, item.payload.staffName, item.payload.staffCode, oldAmt.toString(), newAmt.toString(), (newAmt - oldAmt).toString(), item.payload.payment, now, 'success', item.id]);
                 } else if (item.type === 'staff_add') {
                     await ensureSheetExists('staff', ["類型","鍵","值"]);
                     await appendToSheet('staff', [item.payload.kind, item.payload.key, item.payload.value]);
@@ -1261,6 +1426,50 @@ async function submitConsumption() {
         submitBtn.classList.remove("disabled-btn");
     }
 }
+async function submitModify() {
+    if (submitting) { showToast("請稍後，正在處理中..."); return; }
+    submitting = true;
+    const submitBtn = document.getElementById("submitModify");
+    submitBtn.classList.add("disabled-btn");
+    try {
+        const date = document.getElementById("modifyDate").value;
+        if (!date) { alert("請選擇日期"); return; }
+        if (!selectedModifyStaff) { alert("請選擇員工"); return; }
+        const oldAmount = parseFloat(document.getElementById("modifyOldAmount").value);
+        const newAmount = parseFloat(document.getElementById("modifyNewAmount").value);
+        if (isNaN(oldAmount) || oldAmount < 0) { alert("請輸入正確的舊單金額"); return; }
+        if (isNaN(newAmount) || newAmount < 0) { alert("請輸入正確的新單金額"); return; }
+        if (oldAmount === 0 && newAmount === 0) { alert("舊單與新單金額不可同時為 0"); return; }
+        const diff = newAmount - oldAmount;
+        await addToQueue({
+            type: 'modify',
+            payload: {
+                date: date,
+                staffCode: selectedModifyStaff.code,
+                staffName: selectedModifyStaff.name,
+                oldAmount: oldAmount,
+                newAmount: newAmount,
+                diff: diff,
+                payment: selectedModifyPayment
+            }
+        });
+        showToast(`✅ 改單記錄已完成！\n舊單 $${oldAmount} → 新單 $${newAmount}\n差額 $${diff}`);
+        document.getElementById("modifyOldAmount").value = "";
+        document.getElementById("modifyNewAmount").value = "";
+        clearModifyPresetHighlight();
+        updateModifyDiff();
+        const input = document.getElementById("modifyDate");
+        input.value = getTodayISO();
+        lastModifyDateValue = input.value;
+        await getMergedRecords();
+        updateDailyRecords('modify');
+        await updateFloatingBadge();
+        processQueue();
+    } finally {
+        submitting = false;
+        submitBtn.classList.remove("disabled-btn");
+    }
+}
 
 // ========== 渲染 ==========
 async function renderInventoryPage() {
@@ -1339,14 +1548,28 @@ function calcTotal() {
     return total;
 }
 function updateDailyRecords(type) {
-    const div = document.getElementById(type === 'sales' ? 'salesRecent' : 'consumeRecent');
-    const dateInput = document.getElementById(type === 'sales' ? 'salesDate' : 'consumeDate');
+    const cfg = type === 'sales' ? { div: 'salesRecent', input: 'salesDate' }
+              : type === 'consumption' ? { div: 'consumeRecent', input: 'consumeDate' }
+              : { div: 'modifyRecent', input: 'modifyDate' };
+    const div = document.getElementById(cfg.div);
+    const dateInput = document.getElementById(cfg.input);
     const rawDate = dateInput ? dateInput.value : '';
     const dateStr = normalizeDate(rawDate);
     if (!dateStr) { if (div) div.style.display = 'none'; return; }
     const filtered = records.filter(r => r.type === type && normalizeDate(r.date) === dateStr);
     if (filtered.length === 0) { div.style.display = 'none'; return; }
     div.style.display = 'flex';
+    if (type === 'modify') {
+        let totalDiff = 0;
+        filtered.forEach(rec => { totalDiff += (rec.diff != null ? rec.diff : (rec.newAmount - rec.oldAmount)); });
+        let html = `<div class="daily-record-summary">📅 ${formatDisplayDate(dateStr)} 共 ${filtered.length} 筆，差額合計 $${totalDiff}</div><div class="daily-record-list">`;
+        filtered.forEach(rec => {
+            html += `<div class="daily-record-item">👤 ${rec.staffName} | 📝 $${rec.oldAmount} → 🆕 $${rec.newAmount}（差 $${rec.diff}）| 💳 ${rec.payment}</div>`;
+        });
+        html += '</div>';
+        div.innerHTML = html;
+        return;
+    }
     let totalAmount = 0;
     filtered.forEach(rec => { totalAmount += rec.amount; });
     let html = `<div class="daily-record-summary">📅 ${formatDisplayDate(dateStr)} 共 ${filtered.length} 筆，總金額 $${totalAmount}</div><div class="daily-record-list">`;
@@ -1379,11 +1602,22 @@ function showPage(pageId) {
         updateDailyRecords('consumption');
         renderPayment("consumePayment", selectedConsumePayment, (p) => selectedConsumePayment = p, false);
     }
+    if (pageId === "modify") {
+        const input = document.getElementById("modifyDate");
+        input.value = getTodayISO();
+        lastModifyDateValue = input.value;
+        renderModifyPresetButtons();
+        updateDailyRecords('modify');
+        renderStaff("modifyStaff", selectedModifyStaff?.code, (c,n) => selectedModifyStaff = { code:c, name:n });
+        renderPayment("modifyPayment", selectedModifyPayment, (p) => selectedModifyPayment = p, false);
+        updateModifyDiff();
+    }
     if (pageId === "inventory") renderInventoryPage();
     if (pageId === "settings") {
         renderStaffManageList();
         renderProductManageList();
         renderPresetManageList();
+        renderModifyPresetManageList();
         renderRecordsTables();
         renderNavCustomList();
         document.getElementById("toggleStaff").classList.toggle("active", toggleStaff);
@@ -1392,11 +1626,13 @@ function showPage(pageId) {
         document.getElementById("toggleSalesRecords").classList.toggle("active", toggleSalesRecords);
         document.getElementById("toggleConsumeRecords").classList.toggle("active", toggleConsumeRecords);
         document.getElementById("toggleNavCustom").classList.toggle("active", toggleNavCustom);
+        document.getElementById("toggleModifyRecords").classList.toggle("active", toggleModifyRecords);
         document.getElementById("staffContent").classList.toggle("hidden-content", !toggleStaff);
         document.getElementById("productContent").classList.toggle("hidden-content", !toggleProduct);
         document.getElementById("presetContent").classList.toggle("hidden-content", !togglePreset);
         document.getElementById("salesRecordsContent").classList.toggle("hidden-content", !toggleSalesRecords);
         document.getElementById("consumeRecordsContent").classList.toggle("hidden-content", !toggleConsumeRecords);
+        document.getElementById("modifyRecordsContent").classList.toggle("hidden-content", !toggleModifyRecords);
         document.getElementById("navCustomContent").classList.toggle("hidden-content", !toggleNavCustom);
         document.getElementById("toggleDarkMode").classList.toggle("active", darkMode);
         document.getElementById("buttonsPerRow").value = buttonsPerRow;
@@ -1466,14 +1702,117 @@ function renderPresetButtons() {
 function clearPresetHighlight() {
     document.querySelectorAll("#presetAmounts .preset-btn").forEach(btn => btn.classList.remove("active"));
 }
+
+// ========== 客人改單：金額按鈕 ==========
+function renderModifyPresetButtons() {
+    const oldContainer = document.getElementById("oldPresetAmounts");
+    const newContainer = document.getElementById("newPresetAmounts");
+    if (!oldContainer || !newContainer) return;
+    oldContainer.innerHTML = "";
+    newContainer.innerHTML = "";
+    oldPresetAmounts.slice().sort((a,b)=>a-b).forEach(amt => {
+        const btn = document.createElement("div");
+        btn.className = "preset-btn";
+        btn.textContent = `$${amt}`;
+        btn.onclick = () => {
+            oldContainer.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            document.getElementById("modifyOldAmount").value = amt;
+            updateModifyDiff();
+        };
+        oldContainer.appendChild(btn);
+    });
+    newPresetAmounts.slice().sort((a,b)=>a-b).forEach(amt => {
+        const btn = document.createElement("div");
+        btn.className = "preset-btn";
+        btn.textContent = `$${amt}`;
+        btn.onclick = () => {
+            newContainer.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            document.getElementById("modifyNewAmount").value = amt;
+            updateModifyDiff();
+        };
+        newContainer.appendChild(btn);
+    });
+    const oldInput = document.getElementById("modifyOldAmount");
+    if (oldInput) {
+        oldInput.removeEventListener("input", onModifyOldInput);
+        oldInput.addEventListener("input", onModifyOldInput);
+    }
+    const newInput = document.getElementById("modifyNewAmount");
+    if (newInput) {
+        newInput.removeEventListener("input", onModifyNewInput);
+        newInput.addEventListener("input", onModifyNewInput);
+    }
+    updateModifyDiff();
+}
+function onModifyOldInput() {
+    const container = document.getElementById("oldPresetAmounts");
+    if (container) container.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+    updateModifyDiff();
+}
+function onModifyNewInput() {
+    const container = document.getElementById("newPresetAmounts");
+    if (container) container.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+    updateModifyDiff();
+}
+function clearModifyPresetHighlight() {
+    document.querySelectorAll("#oldPresetAmounts .preset-btn, #newPresetAmounts .preset-btn").forEach(btn => btn.classList.remove("active"));
+}
+function updateModifyDiff() {
+    const diffEl = document.getElementById("modifyDiff");
+    if (!diffEl) return;
+    const oldV = parseFloat(document.getElementById("modifyOldAmount").value);
+    const newV = parseFloat(document.getElementById("modifyNewAmount").value);
+    if (isNaN(oldV) || isNaN(newV)) { diffEl.textContent = "0"; return; }
+    diffEl.textContent = (newV - oldV);
+}
+function renderModifyPresetManageList() {
+    const oldList = document.getElementById("oldPresetManageList");
+    const newList = document.getElementById("newPresetManageList");
+    if (!oldList || !newList) return;
+    const build = (container, arr, kind, saver) => {
+        container.innerHTML = "";
+        if (arr.length === 0) {
+            container.innerHTML = '<div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:6px;">尚未設定任何金額</div>';
+            return;
+        }
+        arr.slice().sort((a,b)=>a-b).forEach(amt => {
+            const row = document.createElement("div");
+            row.className = "setting-row";
+            row.innerHTML = `<span style="flex:1;">$${amt}</span>`;
+            const del = document.createElement("button");
+            del.className = "small-btn danger-btn";
+            del.textContent = "🗑️";
+            del.onclick = async () => {
+                if (!await requirePassword()) return;
+                if (!confirm(`確定刪除 $${amt}？`)) return;
+                const idx = arr.indexOf(amt);
+                if (idx > -1) arr.splice(idx, 1);
+                saver();
+                renderModifyPresetManageList();
+                renderModifyPresetButtons();
+                await deleteConfigRow(kind, amt);
+                showToast("已刪除");
+            };
+            row.appendChild(del);
+            container.appendChild(row);
+        });
+    };
+    build(oldList, oldPresetAmounts, 'preset_old', saveOldPresets);
+    build(newList, newPresetAmounts, 'preset_new', saveNewPresets);
+}
 async function renderRecordsTables() {
     const salesContainer = document.getElementById("salesRecordsTable");
     const consumeContainer = document.getElementById("consumeRecordsTable");
+    const modifyContainer = document.getElementById("modifyRecordsTable");
     if (!salesContainer || !consumeContainer) return;
     let salesRecords = records.filter(r => r.type === 'sales');
     let consumeRecords = records.filter(r => r.type === 'consumption');
+    let modifyRecords = records.filter(r => r.type === 'modify');
     salesRecords.sort((a,b) => new Date(b.date) - new Date(a.date));
     consumeRecords.sort((a,b) => new Date(b.date) - new Date(a.date));
+    modifyRecords.sort((a,b) => new Date(b.date) - new Date(a.date));
     if (salesRecords.length === 0) salesContainer.innerHTML = "<div>暫無產品銷售記錄</div>";
     else {
         let html = '<table class="records-table"><thead><tr><th>日子</th><th>員工</th><th>產品</th><th>支付方式</th><th>同步狀態</th></tr></thead><tbody>';
@@ -1497,6 +1836,21 @@ async function renderRecordsTables() {
         }
         html += '</tbody></table>';
         consumeContainer.innerHTML = html;
+    }
+    if (modifyContainer) {
+        if (modifyRecords.length === 0) modifyContainer.innerHTML = "<div>暫無客人改單記錄</div>";
+        else {
+            let html = '<table class="records-table"><thead><tr><th>日子</th><th>員工</th><th>舊單</th><th>新單</th><th>差額</th><th>支付方式</th><th>同步狀態</th></tr></thead><tbody>';
+            for (const rec of modifyRecords) {
+                let statusClass = 'sync-pending', statusText = '待上傳';
+                if (rec.syncStatus === 'success') { statusClass = 'sync-success'; statusText = '已同步'; }
+                else if (rec.syncStatus === 'failed') { statusClass = 'sync-failed'; statusText = '上傳失敗'; }
+                const diff = rec.diff != null ? rec.diff : (rec.newAmount - rec.oldAmount);
+                html += `<tr><td>${rec.displayDate || formatDisplayDate(rec.date)}</td><td>${rec.staffName}</td><td>$${rec.oldAmount}</td><td>$${rec.newAmount}</td><td>$${diff}</td><td>${rec.payment}</td><td><span class="sync-badge ${statusClass}">${statusText}</span></td></tr>`;
+            }
+            html += '</tbody></table>';
+            modifyContainer.innerHTML = html;
+        }
     }
 }
 function renderStaffManageList() {
@@ -1597,6 +1951,7 @@ async function manualRefresh() {
             await processQueue();
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
+            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
             await getMergedRecords();
         }
         renderUI();
@@ -1627,16 +1982,24 @@ function renderUI() {
         consumeInput.value = getTodayISO();
         lastConsumeDateValue = consumeInput.value;
     }
+    const modifyInput = document.getElementById("modifyDate");
+    if (modifyInput) {
+        modifyInput.value = getTodayISO();
+        lastModifyDateValue = modifyInput.value;
+    }
     renderNavButtons();
     renderStaff("salesStaff", selectedSalesStaff?.code, (c,n) => selectedSalesStaff = { code:c, name:n });
     renderStaff("consumeStaff", selectedConsumeStaff?.code, (c,n) => selectedConsumeStaff = { code:c, name:n });
+    renderStaff("modifyStaff", selectedModifyStaff?.code, (c,n) => selectedModifyStaff = { code:c, name:n });
     renderPayment("salesPayment", selectedSalesPayment, (p) => selectedSalesPayment = p, true);
     renderPayment("consumePayment", selectedConsumePayment, (p) => selectedConsumePayment = p, false);
-    renderProducts(); renderPresetButtons(); renderRecordsTables();
-    renderStaffManageList(); renderProductManageList(); renderPresetManageList();
+    renderPayment("modifyPayment", selectedModifyPayment, (p) => selectedModifyPayment = p, false);
+    renderProducts(); renderPresetButtons(); renderModifyPresetButtons(); renderRecordsTables();
+    renderStaffManageList(); renderProductManageList(); renderPresetManageList(); renderModifyPresetManageList();
     renderNavCustomList();
     updateDailyRecords('sales');
     updateDailyRecords('consumption');
+    updateDailyRecords('modify');
     setDarkMode(darkMode);
     showPage("sales");
     setButtonsPerRow(buttonsPerRow);
@@ -1699,8 +2062,10 @@ setInterval(() => {
 setTimeout(() => {
     const s = document.getElementById('salesDate');
     const c = document.getElementById('consumeDate');
+    const m = document.getElementById('modifyDate');
     if (s) lastSalesDateValue = s.value;
     if (c) lastConsumeDateValue = c.value;
+    if (m) lastModifyDateValue = m.value;
 }, 200);
 
 setInterval(() => {
@@ -1720,6 +2085,14 @@ setInterval(() => {
             updateDailyRecords('consumption');
         }
     }
+    const modifyInputEl = document.getElementById('modifyDate');
+    if (modifyInputEl) {
+        const v = modifyInputEl.value;
+        if (v !== lastModifyDateValue) {
+            lastModifyDateValue = v;
+            updateDailyRecords('modify');
+        }
+    }
 }, 500);
 
 function markTyping() {
@@ -1734,6 +2107,7 @@ function markTyping() {
 // ========== 事件綁定 ==========
 document.getElementById("settingsIconSales").addEventListener("click", openSettingsPage);
 document.getElementById("settingsIconConsume").addEventListener("click", openSettingsPage);
+document.getElementById("settingsIconModify").addEventListener("click", openSettingsPage);
 
 document.getElementById("salesTodayBtn").addEventListener("click", () => {
     const input = document.getElementById("salesDate");
@@ -1747,6 +2121,13 @@ document.getElementById("consumeTodayBtn").addEventListener("click", () => {
     input.value = getTodayISO();
     lastConsumeDateValue = input.value;
     updateDailyRecords('consumption');
+    showToast("📅 已設為今天");
+});
+document.getElementById("modifyTodayBtn").addEventListener("click", () => {
+    const input = document.getElementById("modifyDate");
+    input.value = getTodayISO();
+    lastModifyDateValue = input.value;
+    updateDailyRecords('modify');
     showToast("📅 已設為今天");
 });
 
@@ -1796,6 +2177,7 @@ document.getElementById("addStaffBtn").onclick = async () => {
         saveStaff(); renderStaffManageList();
         renderStaff("salesStaff", selectedSalesStaff?.code, (c,n) => selectedSalesStaff = { code:c, name:n });
         renderStaff("consumeStaff", selectedConsumeStaff?.code, (c,n) => selectedConsumeStaff = { code:c, name:n });
+        renderStaff("modifyStaff", selectedModifyStaff?.code, (c,n) => selectedModifyStaff = { code:c, name:n });
         await addToQueue({ type: 'staff_add', payload: { kind: 'employee', key: code, value: name } });
         showToast("員工已新增（背景上傳中）");
         document.getElementById("newStaffName").value = ""; document.getElementById("newStaffCode").value = "";
@@ -1830,8 +2212,34 @@ document.getElementById("addPresetBtn").onclick = async () => {
 };
 document.getElementById("retrySalesFailedSyncBtn").onclick = async () => { if (await requirePassword()) processQueue(); };
 document.getElementById("retryConsumeFailedSyncBtn").onclick = async () => { if (await requirePassword()) processQueue(); };
+document.getElementById("retryModifyFailedSyncBtn").onclick = async () => { if (await requirePassword()) processQueue(); };
 document.getElementById("manualSyncBtn").addEventListener("click", async () => { if (await requirePassword()) await manualRefresh(); });
 document.getElementById("manualSyncBtnConsume").addEventListener("click", async () => { if (await requirePassword()) await manualRefresh(); });
+document.getElementById("manualSyncBtnModify").addEventListener("click", async () => { if (await requirePassword()) await manualRefresh(); });
+document.getElementById("addOldPresetBtn").onclick = async () => {
+    if (!await requirePassword()) return;
+    const amt = parseFloat(document.getElementById("newOldPresetAmount").value);
+    if (!isNaN(amt) && amt > 0) {
+        if (!oldPresetAmounts.includes(amt)) oldPresetAmounts.push(amt);
+        saveOldPresets(); renderModifyPresetManageList(); renderModifyPresetButtons();
+        await addToQueue({ type: 'staff_add', payload: { kind: 'preset_old', key: amt.toString(), value: amt.toString() } });
+        showToast("舊單金額已新增（背景上傳中）");
+        document.getElementById("newOldPresetAmount").value = "";
+        processQueue();
+    }
+};
+document.getElementById("addNewPresetBtn").onclick = async () => {
+    if (!await requirePassword()) return;
+    const amt = parseFloat(document.getElementById("newNewPresetAmount").value);
+    if (!isNaN(amt) && amt > 0) {
+        if (!newPresetAmounts.includes(amt)) newPresetAmounts.push(amt);
+        saveNewPresets(); renderModifyPresetManageList(); renderModifyPresetButtons();
+        await addToQueue({ type: 'staff_add', payload: { kind: 'preset_new', key: amt.toString(), value: amt.toString() } });
+        showToast("新單金額已新增（背景上傳中）");
+        document.getElementById("newNewPresetAmount").value = "";
+        processQueue();
+    }
+};
 document.getElementById("applyButtonsPerRow").addEventListener("click", () => {
     let val = parseInt(document.getElementById("buttonsPerRow").value);
     if (isNaN(val) || val < 1) val = 3;
@@ -1839,10 +2247,13 @@ document.getElementById("applyButtonsPerRow").addEventListener("click", () => {
     setButtonsPerRow(val);
     renderStaff("salesStaff", selectedSalesStaff?.code, (c,n) => selectedSalesStaff = { code:c, name:n });
     renderStaff("consumeStaff", selectedConsumeStaff?.code, (c,n) => selectedConsumeStaff = { code:c, name:n });
+    renderStaff("modifyStaff", selectedModifyStaff?.code, (c,n) => selectedModifyStaff = { code:c, name:n });
     renderPayment("salesPayment", selectedSalesPayment, (p) => selectedSalesPayment = p, true);
     renderPayment("consumePayment", selectedConsumePayment, (p) => selectedConsumePayment = p, false);
+    renderPayment("modifyPayment", selectedModifyPayment, (p) => selectedModifyPayment = p, false);
     renderProducts();
     renderPresetButtons();
+    renderModifyPresetButtons();
 });
 document.getElementById("toggleStaff").addEventListener("click", () => { toggleStaff = !toggleStaff; document.getElementById("toggleStaff").classList.toggle("active", toggleStaff); document.getElementById("staffContent").classList.toggle("hidden-content", !toggleStaff); saveToggles(); });
 document.getElementById("toggleProduct").addEventListener("click", () => { toggleProduct = !toggleProduct; document.getElementById("toggleProduct").classList.toggle("active", toggleProduct); document.getElementById("productContent").classList.toggle("hidden-content", !toggleProduct); saveToggles(); });
@@ -1850,6 +2261,7 @@ document.getElementById("togglePreset").addEventListener("click", () => { toggle
 document.getElementById("toggleSalesRecords").addEventListener("click", () => { toggleSalesRecords = !toggleSalesRecords; document.getElementById("toggleSalesRecords").classList.toggle("active", toggleSalesRecords); document.getElementById("salesRecordsContent").classList.toggle("hidden-content", !toggleSalesRecords); saveToggles(); });
 document.getElementById("toggleConsumeRecords").addEventListener("click", () => { toggleConsumeRecords = !toggleConsumeRecords; document.getElementById("toggleConsumeRecords").classList.toggle("active", toggleConsumeRecords); document.getElementById("consumeRecordsContent").classList.toggle("hidden-content", !toggleConsumeRecords); saveToggles(); });
 document.getElementById("toggleNavCustom").addEventListener("click", () => { toggleNavCustom = !toggleNavCustom; document.getElementById("toggleNavCustom").classList.toggle("active", toggleNavCustom); document.getElementById("navCustomContent").classList.toggle("hidden-content", !toggleNavCustom); saveToggles(); });
+document.getElementById("toggleModifyRecords").addEventListener("click", () => { toggleModifyRecords = !toggleModifyRecords; document.getElementById("toggleModifyRecords").classList.toggle("active", toggleModifyRecords); document.getElementById("modifyRecordsContent").classList.toggle("hidden-content", !toggleModifyRecords); saveToggles(); });
 document.getElementById("toggleDarkMode").addEventListener("click", () => { setDarkMode(!darkMode); document.getElementById("toggleDarkMode").classList.toggle("active", darkMode); });
 const btnSlider = document.getElementById("fontScaleSlider");
 btnSlider.addEventListener("input", (e) => { let v = parseFloat(e.target.value); document.documentElement.style.setProperty('--button-font-scale', v); localStorage.setItem('buttonFontScale', v); document.getElementById("fontScaleValue").innerText = Math.round(v*100)+"%"; });
@@ -1977,6 +2389,7 @@ function attemptAutoLogin() {
         (async () => {
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
+            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
             await getMergedRecords();
             renderUI();
             await updateFloatingBadge();
@@ -2001,6 +2414,7 @@ document.getElementById('googleLoginBtn').onclick = () => {
         (async () => {
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
+            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
             await getMergedRecords();
             renderUI();
             await updateFloatingBadge();
@@ -2029,6 +2443,7 @@ window.addEventListener('load', async () => {
 
 document.getElementById("submitSales").onclick = submitSales;
 document.getElementById("submitConsume").onclick = submitConsumption;
+document.getElementById("submitModify").onclick = submitModify;
 document.getElementById("closeIframeBtn").addEventListener("click", closeIframe);
 </script>
 <script src="https://apis.google.com/js/api.js"></script>
