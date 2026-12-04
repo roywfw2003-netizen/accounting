@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Hair World 系統 v1.1（2026-12-03）：新增「客人改單」頁（左舊單／右新單金額，可在系統設定自行輸入並同步 staff 表 preset_old／preset_new）；隱藏「庫存管理」按鈕（頁面與程式碼保留，運作照舊）。 -->
+<!-- Hair World 系統 v1.2（2026-12-04）：客人改單改為併入「客人Backup」工作表（新單金額→D 金額、舊單金額→M、差額→N，K／L 保留原用），不再寫入獨立「客人改單」分頁；並保留隱藏庫存管理按鈕、客人改單頁、優惠券等全部原有功能。 -->
 <html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
@@ -955,7 +955,7 @@ async function ensureSheetExists(sheetName, headers) {
         }
     } catch(e) { console.error(`確保工作表 ${sheetName} 失敗`, e); }
 }
-async function appendToSheet(sheetName, values, retries = 3) {
+async function appendToSheet(sheetName, values, retries = 3, rangeOverride = null) {
     await ensureToken();
     let range;
     if (sheetName === '庫存異動') range = '庫存異動!A:G';
@@ -967,16 +967,17 @@ async function appendToSheet(sheetName, values, retries = 3) {
     else if (sheetName === '客人改單Backup') range = '客人改單Backup!A:L';
     else if (sheetName === 'staff') range = 'staff!A:C';
     else range = `${sheetName}!A:G`;
+    if (rangeOverride) range = rangeOverride;
     for (let i = 0; i < retries; i++) {
         try {
-            await gapi.client.sheets.spreadsheets.values.append({
+            const appendResp = await gapi.client.sheets.spreadsheets.values.append({
                 spreadsheetId: SPREADSHEET_ID,
                 range: range,
                 valueInputOption: 'USER_ENTERED',
                 insertDataOption: 'INSERT_ROWS',
                 resource: { values: [values] }
             });
-            return;
+            return appendResp;
         } catch(e) {
             if (e.status === 401 || (e.message && e.message.includes('401'))) {
                 try { await refreshAccessToken(); } catch(re) { throw re; }
@@ -1108,12 +1109,14 @@ async function fetchConsumeRecordsFromSheet() {
 async function fetchModifyRecordsFromSheet() {
     await ensureToken();
     try {
-        const resp = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '客人改單!A:J' });
+        const resp = await gapi.client.sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: '客人Backup!A:N' });
         const rows = resp.result.values || [];
         const out = [];
         for (let i = 1; i < rows.length; i++) {
             const row = rows[i];
-            if (row.length < 5) continue;
+            if (!row || row.length < 5) continue;
+            const opType = String(row[8] || '').trim();      // I 欄：操作類型
+            if (opType !== '改單') continue;                  // 只取改單列
             const googleDate = row[0] || '';
             let isoDate = getTodayISO();
             const parts = String(googleDate).split('/');
@@ -1123,10 +1126,11 @@ async function fetchModifyRecordsFromSheet() {
                 const y = String(parts[2]).trim();
                 isoDate = `${y}-${m}-${d}`;
             }
-            const oldAmount = parseFloat(row[3]) || 0;
-            const newAmount = parseFloat(row[4]) || 0;
+            const newAmount = parseFloat(row[3]) || 0;        // D 欄：金額（新單）
+            const oldAmount = parseFloat(row[12]) || 0;       // M 欄：舊單金額
+            const diffCell = parseFloat(row[13]);             // N 欄：差額
             out.push({
-                id: row[9] || `sheet_modify_${i}`,
+                id: row[7] || `sheet_modify_${i}`,
                 type: 'modify',
                 date: isoDate,
                 staffName: row[1] || '',
@@ -1134,16 +1138,16 @@ async function fetchModifyRecordsFromSheet() {
                 oldAmount: oldAmount,
                 newAmount: newAmount,
                 amount: newAmount,
-                diff: newAmount - oldAmount,
-                payment: row[6] || '',
+                diff: isNaN(diffCell) ? (newAmount - oldAmount) : diffCell,
+                payment: row[4] || '',
                 syncStatus: 'success',
-                createdAt: row[7] || '',
+                createdAt: row[5] || '',
                 displayDate: formatDisplayDate(isoDate),
                 _fromSheet: true
             });
         }
         return out;
-    } catch(e) { console.error("讀取客人改單記錄失敗（工作表可能未建立）", e); return []; }
+    } catch(e) { console.error("讀取客人改單記錄失敗（客人Backup 可能未建立）", e); return []; }
 }
 async function fetchConfigFromSheet() {
     await ensureToken();
@@ -1284,12 +1288,36 @@ async function processQueue() {
                     await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
                     await appendToSheet('客人Backup', [googleDate, item.payload.staffName, item.payload.staffCode, item.payload.amount.toString(), item.payload.payment, now, 'success', item.id, '新增', now]);
                 } else if (item.type === 'modify') {
+                    // v1.2：改單併入「客人Backup」同一工作表
+                    // A 日期｜B 員工姓名｜C 員工工號｜D 金額(新單)｜E 支付方式｜F 時間｜G 同步狀態｜H 訂單編號
+                    // I 操作類型='改單'｜J 操作時間｜K、L 保留原有用途不動｜M 舊單金額｜N 差額
                     const googleDate = toGoogleDate(item.payload.date);
                     const now = getCurrentTime();
                     const oldAmt = Number(item.payload.oldAmount) || 0;
                     const newAmt = Number(item.payload.newAmount) || 0;
-                    await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
-                    await appendToSheet('客人改單', [googleDate, item.payload.staffName, item.payload.staffCode, oldAmt.toString(), newAmt.toString(), (newAmt - oldAmt).toString(), item.payload.payment, now, 'success', item.id]);
+                    await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
+                    // 先寫 A:J（完全不碰你正在使用的 K／L），再補 M（舊單）、N（差額）
+                    const modResp = await appendToSheet('客人Backup', [
+                        googleDate, item.payload.staffName, item.payload.staffCode, newAmt.toString(),
+                        item.payload.payment, now, 'success', item.id, '改單', now
+                    ], 3, '客人Backup!A:J');
+                    const updRange = (modResp && modResp.result && modResp.result.updates && modResp.result.updates.updatedRange) || '';
+                    const rowMatch = String(updRange).match(/![A-Z]+(\d+)/);
+                    if (rowMatch) {
+                        const rn = rowMatch[1];
+                        try {
+                            await gapi.client.sheets.spreadsheets.values.update({
+                                spreadsheetId: SPREADSHEET_ID,
+                                range: `客人Backup!M${rn}:N${rn}`,
+                                valueInputOption: 'USER_ENTERED',
+                                resource: { values: [[oldAmt.toString(), (newAmt - oldAmt).toString()]] }
+                            });
+                        } catch(e2) {
+                            console.warn('改單寫入 M／N 失敗（A:J 已寫入，列 ' + rn + '）', e2);
+                        }
+                    } else {
+                        console.warn('改單：未能定位新列，M／N 未寫入', updRange);
+                    }
                 } else if (item.type === 'staff_add') {
                     await ensureSheetExists('staff', ["類型","鍵","值"]);
                     await appendToSheet('staff', [item.payload.kind, item.payload.key, item.payload.value]);
@@ -1951,7 +1979,7 @@ async function manualRefresh() {
             await processQueue();
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
-            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
+            await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
             await getMergedRecords();
         }
         renderUI();
@@ -2389,7 +2417,7 @@ function attemptAutoLogin() {
         (async () => {
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
-            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
+            await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
             await getMergedRecords();
             renderUI();
             await updateFloatingBadge();
@@ -2414,7 +2442,7 @@ document.getElementById('googleLoginBtn').onclick = () => {
         (async () => {
             await fetchConfigFromSheet();
             await fetchInventoryFromSheet();
-            await ensureSheetExists('客人改單', ["日期","員工姓名","員工工號","舊單金額","新單金額","差額","支付方式","時間","同步狀態","訂單編號"]);
+            await ensureSheetExists('客人Backup', ["日期","員工姓名","員工工號","金額","支付方式","時間","同步狀態","訂單編號","操作類型","操作時間"]);
             await getMergedRecords();
             renderUI();
             await updateFloatingBadge();
